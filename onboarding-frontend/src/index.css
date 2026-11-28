@@ -1,29 +1,25 @@
-@import url('https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap');
 
 :root {
-  /* Core Colors */
-  --bg-dark: #0a0a0f;
-  --bg-card: rgba(255, 255, 255, 0.03);
-  --bg-card-hover: rgba(255, 255, 255, 0.05);
+  --bg-dark: #09090b;
+  --bg-card: #121215;
+  --bg-subtle: #18181b;
+  --bg-hover: #1f1f23;
 
-  /* Accents */
-  --primary: #6366f1;
-  --primary-glow: rgba(99, 102, 241, 0.4);
-  --secondary: #a855f7;
-  --accent: #ec4899;
+  --primary: #fafafa;
+  --primary-fg: #09090b;
+  --accent: #e4e4e7;
 
-  /* Text */
-  --text-main: #ffffff;
-  --text-muted: #94a3b8;
+  --text-main: #fafafa;
+  --text-muted: #a1a1aa;
+  --text-dim: #71717a;
 
-  /* Borders */
-  --border-light: rgba(255, 255, 255, 0.1);
-  --border-focus: rgba(99, 102, 241, 0.5);
+  --border-light: #27272a;
+  --border-focus: #52525b;
 
-  /* Glassmorphism */
-  --glass-bg: rgba(17, 25, 40, 0.75);
-  --glass-border: rgba(255, 255, 255, 0.125);
-  --glass-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+  --success: #10b981;
+  --warning: #f59e0b;
+  --danger: #ef4444;
 }
 
 * {
@@ -33,43 +29,147 @@
 }
 
 body {
-  font-family: 'Outfit', sans-serif;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
   background-color: var(--bg-dark);
   color: var(--text-main);
-  background-image:
-    radial-gradient(circle at 15% 50%, rgba(99, 102, 241, 0.15) 0%, transparent 25%),
-    radial-gradient(circle at 85% 30%, rgba(168, 85, 247, 0.15) 0%, transparent 25%);
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+  line-height: 1.5;
 }
 
-/* Animations */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--bg-dark);
+}
+
+::-webkit-scrollbar-thumb {
+  background: #27272a;
+  border-radius: 3px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #3f3f46;
+}
+
+/* Timeline Stepper Styles */
+.timeline-stepper {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+  padding: 0.5rem 0;
+  position: relative;
+}
+
+.timeline-line {
+  position: absolute;
+  left: 11px;
+  top: 1rem;
+  bottom: 1rem;
+  width: 1px;
+  background: var(--border-light);
+  z-index: 1;
+}
+
+.timeline-line-progress {
+  position: absolute;
+  left: 11px;
+  top: 1rem;
+  width: 1px;
+  background: var(--text-main);
+  z-index: 2;
+  transition: height 0.3s ease;
+}
+
+.timeline-step {
+  display: flex;
+  align-items: flex-start;
+  gap: 1rem;
+  position: relative;
+  z-index: 3;
+}
+
+.timeline-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--bg-card);
+  border: 1px solid var(--border-light);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: border-color 0.2s ease;
+}
+
+.timeline-step.active .timeline-dot,
+.timeline-step.completed .timeline-dot {
+  border-color: var(--text-main);
+}
+
+.timeline-dot-inner {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--border-light);
+  transition: background-color 0.2s ease;
+}
+
+.timeline-step.active .timeline-dot-inner,
+.timeline-step.completed .timeline-dot-inner {
+  background: var(--text-main);
+}
+
+.timeline-content {
+  flex: 1;
+}
+
+.timeline-title {
+  font-weight: 500;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+.timeline-step.active .timeline-title,
+.timeline-step.completed .timeline-title {
+  color: var(--text-main);
+}
+
+.timeline-desc {
+  font-size: 0.75rem;
+  color: var(--text-dim);
+  margin-top: 0.15rem;
+}
+
+.fade-in {
+  animation: fadeIn 0.2s ease-out forwards;
+}
+
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(4px);
   }
-
   to {
     opacity: 1;
     transform: translateY(0);
   }
 }
 
-@keyframes glow {
-  0% {
-    box-shadow: 0 0 5px var(--primary-glow);
-  }
-
-  50% {
-    box-shadow: 0 0 20px var(--primary-glow);
-  }
-
-  100% {
-    box-shadow: 0 0 5px var(--primary-glow);
-  }
+.spin {
+  animation: spin 1s linear infinite;
 }
 
-.fade-in {
-  animation: fadeIn 0.6s ease-out forwards;
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
 }

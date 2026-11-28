@@ -8,6 +8,7 @@ import { toWebAuthnAccount } from 'viem/account-abstraction';
 import { createPimlicoClient } from 'permissionless/clients/pimlico';
 import { entryPoint07Address } from 'viem/account-abstraction';
 import { config } from '../config';
+import { Lock, CheckCircle2, AlertCircle, ArrowUpRight } from 'lucide-react';
 
 const publicClient = createPublicClient({ transport: http('https://rpc.hoodi.ethpandaops.io'), chain: hoodi });
 const pimlicoUrl = config.pimlicoUrl;
@@ -41,7 +42,7 @@ const gatewayAbi = [
     }
 ];
 
-type PaymentStatus = 'loading' | 'idle' | 'scanning' | 'processing' | 'success' | 'error';
+type PaymentStatus = 'loading' | 'idle' | 'scanning' | 'processing' | 'success' | 'declined' | 'error';
 
 const PayInvoice: React.FC = () => {
     const { id } = useParams<{ id: string }>();
@@ -54,12 +55,18 @@ const PayInvoice: React.FC = () => {
     useEffect(() => {
         const loadInvoice = async () => {
             try {
-                // Fetch from local Nginx proxy -> gateway-backend
                 const response = await fetch(`/api/gateway/payments/${id}`);
                 if (!response.ok) throw new Error('Invoice not found');
                 const data = await response.json();
                 setInvoice(data);
-                setStatus('idle');
+                if (data.status === 'completed') {
+                    if (data.txHash) setTxHash(data.txHash);
+                    setStatus('success');
+                } else if (data.status === 'failed') {
+                    setStatus('declined');
+                } else {
+                    setStatus('idle');
+                }
             } catch (err) {
                 setErrorMsg('Failed to load invoice. Please check the payment link.');
                 setStatus('error');
@@ -68,9 +75,22 @@ const PayInvoice: React.FC = () => {
         if (id) loadInvoice();
     }, [id]);
 
+    const handleDecline = async () => {
+        if (!invoice) return;
+        try {
+            await fetch(`/api/gateway/payments/${invoice.id}/decline`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+            });
+            setStatus('declined');
+        } catch (err) {
+            console.error('Failed to decline invoice:', err);
+        }
+    };
+
     const payWithPasskey = async () => {
         if (!invoice || !invoice.signatureData) {
-            setErrorMsg('Missing signature data!');
+            setErrorMsg('Missing signature data.');
             setStatus('error');
             return;
         }
@@ -78,7 +98,7 @@ const PayInvoice: React.FC = () => {
         setStatus('scanning');
         try {
             const res = await fetch('/api/onboarding/user/profile', { credentials: 'include' });
-            if (!res.ok) throw new Error('Please log in to your wallet first.');
+            if (!res.ok) throw new Error('Please sign in to your wallet first.');
             const data = (await res.json()).user;
 
             let storedPublicKey = data.publicKey as `0x${string}`;
@@ -130,6 +150,35 @@ const PayInvoice: React.FC = () => {
 
             setTxHash(hash);
             setStatus('success');
+
+            fetch(`/api/gateway/payments/${invoice.id}/pay`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    txHash: hash,
+                    customerAddress: data.walletAddress,
+                    customerEmail: data.email,
+                }),
+            }).catch((err) => console.error('Failed to notify merchant gateway:', err));
+
+            fetch('/api/onboarding/user/transactions', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                credentials: 'include',
+                body: JSON.stringify({
+                    txHash: hash,
+                    type: 'invoice_payment',
+                    amount: String(invoice.amount),
+                    symbol: invoice.currency || 'ETH',
+                    tokenAddress: sigData.tokenAddress || '',
+                    from: data.walletAddress,
+                    to: sigData.merchantAddress,
+                    invoiceId: invoice.id,
+                    description: invoice.description || `Invoice #${invoice.id}`,
+                    status: 'completed',
+                    gasSponsored: true,
+                }),
+            }).catch((err) => console.error('Failed to save invoice payment history:', err));
         } catch (err: any) {
             console.error(err);
             setErrorMsg(err.message || 'Transaction failed');
@@ -139,166 +188,143 @@ const PayInvoice: React.FC = () => {
 
     return (
         <div style={{
-            minHeight: '100vh',
+            minHeight: '75vh',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '2rem',
-            position: 'relative',
-            overflow: 'hidden'
+            padding: '1.5rem'
         }}>
-            {/* Gradient background */}
-            <div style={{
-                position: 'absolute', top: 0, left: 0, width: '100%', height: '16rem',
-                background: 'linear-gradient(to bottom, rgba(79,70,229,0.08), transparent)',
-                pointerEvents: 'none'
-            }} />
-
-            <div style={{ width: '100%', maxWidth: '28rem', position: 'relative', zIndex: 10 }}>
-                {/* Header */}
-                <div style={{ textAlign: 'center', marginBottom: '3rem' }}>
-                    <div style={{
-                        width: '4rem', height: '4rem', margin: '0 auto',
-                        background: '#4f46e5', borderRadius: '1rem',
-                        display: 'flex', alignItems: 'center', justifyContent: 'center',
-                        boxShadow: '0 10px 25px rgba(79,70,229,0.3)', marginBottom: '1.5rem',
-                        fontSize: '1.5rem', color: 'white'
-                    }}>💳</div>
-                    <p style={{ color: '#64748b', fontWeight: 500, marginBottom: '0.5rem' }}>Payment Request</p>
-                    <h1 style={{ fontSize: '1.5rem', fontWeight: 'bold', color: '#0f172a' }}>Secure Checkout</h1>
-                </div>
-
-                {/* Payment Card */}
-                <div style={{
-                    background: 'white', borderRadius: '2rem',
-                    boxShadow: '0 25px 50px rgba(0,0,0,0.08)',
-                    border: '1px solid #e2e8f0',
-                    padding: '2rem', textAlign: 'center',
-                    position: 'relative', overflow: 'hidden'
-                }}>
+            <div style={{ width: '100%', maxWidth: '400px' }}>
+                <div className="glass-card" style={{ padding: '2rem', textAlign: 'center' }}>
                     {status === 'loading' && (
-                        <div style={{ padding: '2rem 0' }}>
-                            <div className="pay-spinner" style={{
-                                width: '3rem', height: '3rem', margin: '0 auto 1rem',
-                                border: '4px solid #e2e8f0', borderTop: '4px solid #4f46e5',
-                                borderRadius: '50%'
-                            }} />
-                            <p style={{ color: '#64748b' }}>Loading invoice...</p>
+                        <div style={{ padding: '1.5rem 0' }}>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '0.875rem' }}>Loading invoice...</p>
                         </div>
                     )}
 
                     {status === 'idle' && invoice && (
                         <div>
-                            <p style={{ color: '#64748b', fontWeight: 500, marginBottom: '0.5rem' }}>Total Amount</p>
-                            <div style={{ fontSize: '3rem', fontWeight: 'bold', letterSpacing: '-0.02em', marginBottom: '0.25rem', color: '#0f172a' }}>
-                                {invoice.amount} <span style={{ fontSize: '1.25rem', color: '#94a3b8' }}>{invoice.currency}</span>
+                            <p style={{ color: 'var(--text-dim)', fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.5rem' }}>
+                                Invoice #{invoice.id}
+                            </p>
+                            <div style={{ fontSize: '2.25rem', fontWeight: 600, fontFamily: 'JetBrains Mono, monospace', letterSpacing: '-0.02em', marginBottom: '0.35rem', color: 'var(--text-main)' }}>
+                                {invoice.amount} <span style={{ fontSize: '1.15rem', color: 'var(--text-muted)', fontWeight: 500 }}>{invoice.currency}</span>
                             </div>
-                            <p style={{ fontSize: '0.875rem', color: '#94a3b8', marginBottom: '2rem' }}>
+                            <p style={{ fontSize: '0.875rem', color: 'var(--text-muted)', marginBottom: invoice.customerEmail ? '0.75rem' : '1.75rem' }}>
                                 {invoice.description || 'Payment Request'}
                             </p>
-                            <button
-                                onClick={payWithPasskey}
-                                style={{
-                                    width: '100%', padding: '1.25rem', fontSize: '1.1rem', fontWeight: 'bold',
-                                    background: '#0f172a', color: 'white', border: 'none',
-                                    borderRadius: '1rem', cursor: 'pointer',
-                                    display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.75rem',
-                                    boxShadow: '0 10px 25px rgba(15,23,42,0.25)',
-                                    transition: 'transform 0.15s'
-                                }}
-                                onMouseOver={e => (e.currentTarget.style.transform = 'scale(1.02)')}
-                                onMouseOut={e => (e.currentTarget.style.transform = 'scale(1)')}
-                            >
-                                🔐 Pay with Passkey
-                            </button>
-                            <p style={{ marginTop: '0.75rem', fontSize: '0.75rem', color: '#94a3b8', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.25rem' }}>
-                                🛡️ Secured by Smart Wallet on Hoodi
+                            {invoice.customerEmail && (
+                                <div style={{ display: 'inline-block', backgroundColor: '#18181b', border: '1px solid #27272a', borderRadius: '6px', padding: '4px 10px', fontSize: '0.75rem', color: '#a1a1aa', marginBottom: '1.5rem' }}>
+                                    Requested for: <strong style={{ color: '#fafafa' }}>{invoice.customerEmail}</strong>
+                                </div>
+                            )}
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+                                <button
+                                    onClick={payWithPasskey}
+                                    className="btn-primary"
+                                    style={{ width: '100%', padding: '0.8rem' }}
+                                >
+                                    <Lock size={15} /> Approve with Passkey
+                                </button>
+                                <button
+                                    onClick={handleDecline}
+                                    className="btn-secondary"
+                                    style={{ width: '100%', padding: '0.7rem' }}
+                                >
+                                    Decline Request
+                                </button>
+                            </div>
+                            <p style={{ marginTop: '1rem', fontSize: '0.75rem', color: 'var(--text-dim)' }}>
+                                Settled via ERC-4337 Smart Wallet on Hoodi
                             </p>
                         </div>
                     )}
 
                     {status === 'scanning' && (
-                        <div style={{ padding: '2rem 0' }}>
-                            <div className="pay-spinner" style={{
-                                width: '5rem', height: '5rem', margin: '0 auto 1.5rem',
-                                border: '4px solid #e2e8f0', borderTop: '4px solid #4f46e5',
-                                borderRadius: '50%'
-                            }} />
-                            <h3 style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '0.5rem', color: '#0f172a' }}>Verifying Passkey</h3>
-                            <p style={{ color: '#64748b' }}>Scan your face or fingerprint</p>
+                        <div style={{ padding: '1.5rem 0' }}>
+                            <h3 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '0.35rem' }}>Waiting for Passkey</h3>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Complete biometric verification on your device.</p>
                         </div>
                     )}
 
                     {status === 'processing' && (
-                        <div style={{ padding: '2rem 0' }}>
-                            <div style={{
-                                width: '4rem', height: '4rem', margin: '0 auto 1.5rem',
-                                background: 'rgba(79,70,229,0.1)', borderRadius: '50%',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center'
-                            }}>
-                                <div className="pay-spinner" style={{
-                                    width: '2rem', height: '2rem',
-                                    border: '4px solid #4f46e5', borderTop: '4px solid transparent',
-                                    borderRadius: '50%'
-                                }} />
-                            </div>
-                            <h3 style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '0.5rem', color: '#0f172a' }}>Processing</h3>
-                            <p style={{ color: '#64748b' }}>Confirming on blockchain...</p>
+                        <div style={{ padding: '1.5rem 0' }}>
+                            <h3 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '0.35rem' }}>Submitting Transaction</h3>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem' }}>Confirming UserOperation on Hoodi testnet...</p>
                         </div>
                     )}
 
                     {status === 'success' && (
-                        <div style={{ padding: '2rem 0' }}>
-                            <div style={{
-                                width: '5rem', height: '5rem', margin: '0 auto 1.5rem',
-                                background: 'rgba(34,197,94,0.1)', borderRadius: '50%',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                fontSize: '2.5rem'
-                            }}>✅</div>
-                            <h3 style={{ fontSize: '1.5rem', fontWeight: 'bold', marginBottom: '0.5rem', color: '#0f172a' }}>Payment Successful</h3>
-                            <p style={{ color: '#64748b', marginBottom: '1rem' }}>Transaction confirmed on Hoodi</p>
+                        <div style={{ padding: '1rem 0' }}>
+                            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem', color: 'var(--success)' }}>
+                                <CheckCircle2 size={36} />
+                            </div>
+                            <h3 style={{ fontSize: '1.15rem', fontWeight: 600, marginBottom: '0.35rem' }}>Payment Confirmed</h3>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1.25rem' }}>
+                                Settled on Hoodi Testnet
+                            </p>
+                            {invoice?.customerEmail && (
+                                <div style={{ backgroundColor: '#18181b', border: '1px solid #27272a', borderRadius: '8px', padding: '10px 14px', marginBottom: '1.25rem', textAlign: 'left', fontSize: '0.8rem' }}>
+                                    <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                        Recipient Email
+                                    </div>
+                                    <div style={{ color: '#fafafa', fontWeight: 500, marginTop: '2px' }}>
+                                        {invoice.customerEmail}
+                                    </div>
+                                </div>
+                            )}
                             {txHash && (
                                 <a
-                                    href={`https://hoodi.etherscan.io/tx/${txHash}`}
+                                    href={`https://hoodi.etherscan.io/tx/${txHash}#internal`}
                                     target="_blank" rel="noopener noreferrer"
-                                    style={{ color: '#4f46e5', fontSize: '0.875rem', fontWeight: 500 }}
+                                    style={{ color: 'var(--text-main)', fontSize: '0.825rem', fontWeight: 500, textDecoration: 'underline', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
                                 >
-                                    View on Explorer →
+                                    View transaction <ArrowUpRight size={13} />
                                 </a>
                             )}
                             <div style={{ marginTop: '1.5rem' }}>
                                 <button
                                     onClick={() => navigate('/dashboard')}
-                                    style={{
-                                        padding: '0.75rem 2rem', background: 'transparent',
-                                        border: '1px solid #e2e8f0', borderRadius: '0.75rem',
-                                        cursor: 'pointer', color: '#4f46e5', fontWeight: 500
-                                    }}
+                                    className="btn-secondary"
+                                    style={{ width: '100%' }}
                                 >
-                                    Back to Dashboard
+                                    Return to Overview
                                 </button>
                             </div>
                         </div>
                     )}
 
+                    {status === 'declined' && (
+                        <div style={{ padding: '1rem 0' }}>
+                            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem', color: 'var(--text-dim)' }}>
+                                <AlertCircle size={36} />
+                            </div>
+                            <h3 style={{ fontSize: '1.1rem', fontWeight: 600, marginBottom: '0.35rem' }}>Invoice Declined</h3>
+                            <p style={{ color: 'var(--text-muted)', fontSize: '0.85rem', marginBottom: '1.5rem' }}>
+                                This payment request has been declined and can no longer be paid.
+                            </p>
+                            <button
+                                onClick={() => navigate('/dashboard')}
+                                className="btn-secondary"
+                                style={{ width: '100%' }}
+                            >
+                                Return to Overview
+                            </button>
+                        </div>
+                    )}
+
                     {status === 'error' && (
-                        <div style={{ padding: '2rem 0' }}>
-                            <div style={{
-                                width: '5rem', height: '5rem', margin: '0 auto 1.5rem',
-                                background: 'rgba(239,68,68,0.1)', borderRadius: '50%',
-                                display: 'flex', alignItems: 'center', justifyContent: 'center',
-                                fontSize: '2.5rem'
-                            }}>❌</div>
-                            <h3 style={{ fontSize: '1.25rem', fontWeight: 'bold', marginBottom: '0.5rem', color: '#0f172a' }}>Error</h3>
-                            <p style={{ color: '#ef4444', marginBottom: '1.5rem', fontSize: '0.875rem' }}>{errorMsg}</p>
+                        <div style={{ padding: '1rem 0' }}>
+                            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '1rem', color: 'var(--danger)' }}>
+                                <AlertCircle size={36} />
+                            </div>
+                            <h3 style={{ fontSize: '1.05rem', fontWeight: 600, marginBottom: '0.35rem' }}>Payment Failed</h3>
+                            <p style={{ color: 'var(--text-muted)', marginBottom: '1.25rem', fontSize: '0.825rem', wordBreak: 'break-word' }}>{errorMsg}</p>
                             <button
                                 onClick={() => { setStatus('idle'); setErrorMsg(''); }}
-                                style={{
-                                    padding: '0.75rem 2rem', background: '#4f46e5',
-                                    color: 'white', border: 'none', borderRadius: '0.75rem',
-                                    cursor: 'pointer', fontWeight: 500
-                                }}
+                                className="btn-secondary"
+                                style={{ width: '100%' }}
                             >
                                 Try Again
                             </button>
@@ -306,15 +332,6 @@ const PayInvoice: React.FC = () => {
                     )}
                 </div>
             </div>
-
-            <style>{`
-                .pay-spinner {
-                    animation: spin 1s linear infinite;
-                }
-                @keyframes spin {
-                    to { transform: rotate(360deg); }
-                }
-            `}</style>
         </div>
     );
 };

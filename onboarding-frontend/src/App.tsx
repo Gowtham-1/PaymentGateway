@@ -33,11 +33,9 @@ function App() {
         }
 
         const registration = await navigator.serviceWorker.register('/service-worker.js');
-        console.log('ServiceWorker registered with scope:', registration.scope);
 
         const permission = await Notification.requestPermission();
         if (permission !== 'granted') {
-          console.log('Notification permission not granted');
           return;
         }
 
@@ -58,7 +56,6 @@ function App() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(subscription)
         });
-        console.log('Push subscription successfully stored to backend!');
       } catch (err) {
         console.error('Push setup failed:', err);
       }
@@ -82,7 +79,6 @@ function App() {
           const data = await res.json();
           if (data.user && data.user.email) {
             setUserEmail(data.user.email);
-            console.log("User email set for notifications:", data.user.email);
           }
         }
       } catch (err) {
@@ -90,6 +86,27 @@ function App() {
       }
     };
     fetchUser();
+  }, []);
+
+  useEffect(() => {
+    const handleScroll = () => {
+      const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+      const scrollY = window.scrollY;
+      const scrollPercent = docHeight > 0 ? Math.min(1, Math.max(0, scrollY / docHeight)) : 0;
+      const scrollScale = 1 + scrollPercent * 2.5;
+
+      document.documentElement.style.setProperty('--scroll-percent', scrollPercent.toFixed(4));
+      document.documentElement.style.setProperty('--scroll-scale', scrollScale.toFixed(4));
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    window.addEventListener('resize', handleScroll);
+    handleScroll();
+
+    return () => {
+      window.removeEventListener('scroll', handleScroll);
+      window.removeEventListener('resize', handleScroll);
+    };
   }, []);
 
   return (
@@ -100,11 +117,7 @@ function App() {
           gatewayUrl="/"
         />
         <Routes>
-          <Route path="/" element={
-            <div className="glass-card login-card fade-in">
-              <Login />
-            </div>
-          } />
+          <Route path="/" element={<Login />} />
           <Route element={<Layout />}>
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/send" element={<SendTransaction />} />

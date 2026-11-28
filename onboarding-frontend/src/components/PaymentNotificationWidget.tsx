@@ -7,6 +7,7 @@ interface PaymentNotification {
     amount: string | number;
     currency: string;
     description?: string;
+    customerEmail?: string;
 }
 
 interface PaymentNotificationWidgetProps {
@@ -14,36 +15,52 @@ interface PaymentNotificationWidgetProps {
     gatewayUrl?: string;
 }
 
-/**
- * PaymentNotificationWidget
- * 
- * Drop this component into your Onboarding Application.
- */
 const PaymentNotificationWidget: React.FC<PaymentNotificationWidgetProps> = ({ userEmail, gatewayUrl = config.gatewayUrl }) => {
     const [notification, setNotification] = useState<PaymentNotification | null>(null);
 
     useEffect(() => {
         if (!userEmail) return;
 
-        // Connect to the Payment Gateway
+        const normalizedEmail = userEmail.toLowerCase().trim();
         const socket = io(gatewayUrl);
 
         socket.on('connect', () => {
-            console.log('[PaymentWidget] Connected to gateway');
-            // Register the user to receive targeted notifications
-            socket.emit('register-user', userEmail);
+            socket.emit('register-user', normalizedEmail);
         });
 
         socket.on('payment-created', (data: PaymentNotification) => {
-            console.log('[PaymentWidget] Payment received:', data);
+            // Strictly check that this invoice belongs to the currently logged in user
+            if (data.customerEmail) {
+                const invoiceTarget = data.customerEmail.toLowerCase().trim();
+                if (invoiceTarget !== normalizedEmail) {
+                    console.log(`[NotificationWidget] Ignoring invoice #${data.id} destined for ${invoiceTarget}`);
+                    return;
+                }
+            } else {
+                // If an invoice has no customer email specified, do not broadcast it as a personal request
+                return;
+            }
+
             setNotification(data);
 
-            // Optional: Trigger system notification if supported
-            if (Notification.permission === 'granted') {
-                new Notification('Payment Request', {
-                    body: `Request for ${data.amount} ${data.currency}`,
-                });
+            if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
+                try {
+                    new Notification('New Invoice Request', {
+                        body: `Invoice #${data.id}: Request for ${data.amount} ${data.currency}${data.description ? ` (${data.description})` : ''}`,
+                        icon: '/vite.svg',
+                    });
+                } catch (err) {
+                    // Mobile browsers might restrict constructor notifications
+                }
             }
+        });
+
+        socket.on('payment-completed', (data: any) => {
+            setNotification((prev) => (prev && prev.id === data.id ? null : prev));
+        });
+
+        socket.on('payment-declined', (data: any) => {
+            setNotification((prev) => (prev && prev.id === data.id ? null : prev));
         });
 
         return () => {
@@ -58,59 +75,61 @@ const PaymentNotificationWidget: React.FC<PaymentNotificationWidgetProps> = ({ u
             position: 'fixed',
             bottom: '20px',
             right: '20px',
-            backgroundColor: '#ffffff',
-            color: '#1e293b',
-            padding: '24px',
-            borderRadius: '16px',
-            boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1)',
+            backgroundColor: '#121215',
+            color: '#fafafa',
+            padding: '18px 20px',
+            borderRadius: '10px',
+            boxShadow: '0 10px 30px rgba(0, 0, 0, 0.5)',
             zIndex: 9999,
-            maxWidth: '320px',
-            fontFamily: 'system-ui, -apple-system, sans-serif',
-            border: '1px solid #e2e8f0'
+            width: '300px',
+            fontFamily: 'Inter, system-ui, -apple-system, sans-serif',
+            border: '1px solid #27272a'
         }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '12px' }}>
-                <div style={{
-                    width: '40px',
-                    height: '40px',
-                    borderRadius: '50%',
-                    backgroundColor: '#4f46e5',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    color: 'white'
-                }}>
-                    $
-                </div>
-                <div>
-                    <h3 style={{ margin: 0, fontSize: '16px', fontWeight: '600' }}>Payment Request</h3>
-                    <p style={{ margin: 0, fontSize: '14px', color: '#64748b' }}>{userEmail}</p>
-                </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                <span style={{ fontSize: '12px', fontWeight: 500, color: '#a1a1aa', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                    Incoming Request
+                </span>
+                <span style={{ fontSize: '11px', color: '#71717a' }}>#{notification.id}</span>
             </div>
 
-            <div style={{ marginBottom: '16px' }}>
-                <p style={{ margin: 0, fontSize: '24px', fontWeight: 'bold', color: '#0f172a' }}>
-                    {notification.amount} <span style={{ fontSize: '16px', fontWeight: 'normal', color: '#64748b' }}>{notification.currency}</span>
+            <div style={{ marginBottom: '14px' }}>
+                <p style={{ margin: 0, fontSize: '20px', fontWeight: 600, fontFamily: 'JetBrains Mono, monospace', color: '#fafafa' }}>
+                    {notification.amount} <span style={{ fontSize: '13px', fontWeight: 400, color: '#a1a1aa' }}>{notification.currency}</span>
                 </p>
-                <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#64748b' }}>
-                    {notification.description || 'No description provided'}
+                <p style={{ margin: '4px 0 0', fontSize: '13px', color: '#a1a1aa' }}>
+                    {notification.description || 'Payment request'}
                 </p>
+                {notification.customerEmail && (
+                    <p style={{ margin: '6px 0 0', fontSize: '11px', color: '#71717a' }}>
+                        Requested for: <span style={{ color: '#fafafa' }}>{notification.customerEmail}</span>
+                    </p>
+                )}
             </div>
 
             <div style={{ display: 'flex', gap: '8px' }}>
                 <button
-                    onClick={() => setNotification(null)}
+                    onClick={() => {
+                        const targetId = notification.id;
+                        setNotification(null);
+                        fetch(`/api/gateway/payments/${targetId}/decline`, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify({ customerEmail: userEmail || '' }),
+                        }).catch(() => {});
+                    }}
                     style={{
                         flex: 1,
-                        padding: '10px',
-                        borderRadius: '8px',
-                        border: '1px solid #e2e8f0',
-                        backgroundColor: 'transparent',
+                        padding: '8px',
+                        borderRadius: '7px',
+                        border: '1px solid #27272a',
+                        backgroundColor: '#18181b',
                         cursor: 'pointer',
-                        fontWeight: '500',
-                        color: '#64748b'
+                        fontSize: '13px',
+                        fontWeight: 500,
+                        color: '#a1a1aa'
                     }}
                 >
-                    Dismiss
+                    Decline
                 </button>
                 <button
                     onClick={() => {
@@ -119,19 +138,17 @@ const PaymentNotificationWidget: React.FC<PaymentNotificationWidgetProps> = ({ u
                     }}
                     style={{
                         flex: 1,
-                        padding: '10px',
-                        borderRadius: '8px',
-                        backgroundColor: '#4f46e5',
-                        color: 'white',
-                        textDecoration: 'none',
-                        textAlign: 'center',
-                        fontWeight: '500',
-                        display: 'block',
+                        padding: '8px',
+                        borderRadius: '7px',
+                        backgroundColor: '#fafafa',
+                        color: '#09090b',
+                        fontSize: '13px',
+                        fontWeight: 500,
                         border: 'none',
                         cursor: 'pointer'
                     }}
                 >
-                    Pay Now
+                    Review
                 </button>
             </div>
         </div>

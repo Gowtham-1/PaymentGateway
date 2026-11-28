@@ -1,4 +1,4 @@
 export const config = {
-    cloudflareUrl: 'https://wholesale-oldest-returning-professional.trycloudflare.com',
-    userWalletUrl: 'https://action-businesses-stuart-sing.trycloudflare.com'
+    cloudflareUrl: 'https://gowthams-macbook-air.tail24af70.ts.net:8443',
+    userWalletUrl: 'https://gowthams-macbook-air.tail24af70.ts.net'
 };

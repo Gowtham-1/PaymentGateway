@@ -11,13 +11,35 @@ export const savePushSubscription = async (req: Request, res: Response): Promise
     }
 
     const subscription = req.body;
+    if (!subscription || !subscription.endpoint) {
+        res.status(400).json({ error: 'Invalid subscription payload' });
+        return;
+    }
+
     try {
-        await User.findByIdAndUpdate(
-            (req.user as any)._id,
-            { $addToSet: { pushSubscriptions: subscription } }
+        const userId = (req.user as any)._id;
+
+        // Disassociate this endpoint from any other user accounts to prevent notification cross-talk
+        await User.updateMany(
+            { _id: { $ne: userId }, 'pushSubscriptions.endpoint': subscription.endpoint },
+            { $pull: { pushSubscriptions: { endpoint: subscription.endpoint } } }
         );
+
+        // Deduplicate on current user before pushing
+        await User.findByIdAndUpdate(
+            userId,
+            { $pull: { pushSubscriptions: { endpoint: subscription.endpoint } } }
+        );
+
+        await User.findByIdAndUpdate(
+            userId,
+            { $push: { pushSubscriptions: subscription } }
+        );
+
+        console.log(`[PUSH] Saved subscription for user ${userId} (${(req.user as any).email})`);
         res.status(201).json({ success: true });
     } catch (error) {
+        console.error('[PUSH] Failed to save subscription:', error);
         res.status(500).json({ error: 'Failed to save subscription' });
     }
 };
@@ -26,10 +48,19 @@ export const triggerPaymentNotification = async (req: Request, res: Response): P
     // The payment gateway hits this API
     console.log('[PUSH] notify triggered:', req.body);
     const { email, amount, currency, paymentId } = req.body;
+    if (!email) {
+        res.status(400).json({ error: 'Target email is required' });
+        return;
+    }
 
     try {
-        const user = await User.findOne({ email });
+        const normalizedEmail = String(email).trim().toLowerCase();
+        const user = await User.findOne({
+            email: { $regex: new RegExp(`^${normalizedEmail}$`, 'i') }
+        });
+
         if (!user || (!user.pushSubscriptions || user.pushSubscriptions.length === 0)) {
+            console.log(`[PUSH] User ${normalizedEmail} has no active push subscriptions`);
             res.status(404).json({ message: 'User or subscription not found' });
             return;
         }
@@ -41,8 +72,14 @@ export const triggerPaymentNotification = async (req: Request, res: Response): P
         });
 
         const pushPromises = user.pushSubscriptions.map((sub: any) =>
-            webpush.sendNotification(sub, payload).catch(err => {
-                console.error('Push error:', err);
+            webpush.sendNotification(sub, payload).catch(async (err: any) => {
+                console.error(`[PUSH] Push error (${err.statusCode || err.message}) for subscription`);
+                if (err.statusCode === 410 || err.statusCode === 404) {
+                    await User.findByIdAndUpdate(user._id, {
+                        $pull: { pushSubscriptions: { endpoint: sub.endpoint } }
+                    });
+                    console.log('[PUSH] Removed expired push subscription from user');
+                }
             })
         );
 

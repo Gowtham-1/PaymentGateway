@@ -12,11 +12,14 @@ export interface Payment {
     description: string;
     status: 'pending' | 'completed' | 'failed';
     customer: string;
+    customerEmail?: string;
+    txHash?: string;
     date: string;
     signatureData?: SignatureData;
 }
 
 export interface CreatePaymentRequest {
+    id?: string;
     amount: string;
     currency?: string;
     description?: string;

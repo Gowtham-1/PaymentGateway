@@ -29,8 +29,15 @@ io.on('connection', (socket) => {
     console.log('A user connected');
 
     socket.on('register-user', (userId) => {
-        console.log(`User registered: ${userId}`);
-        socket.join(userId);
+        if (!userId) return;
+        const normalized = String(userId).toLowerCase().trim();
+        console.log(`User registered room: ${normalized}`);
+        socket.join(normalized);
+    });
+
+    socket.on('register-merchant', () => {
+        console.log('Merchant terminal registered in merchants room');
+        socket.join('merchants');
     });
 
     socket.on('disconnect', () => {

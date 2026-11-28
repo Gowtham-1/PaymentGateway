@@ -1,4 +1,4 @@
 export const config = {
-    backendUrl: 'https://wholesale-oldest-returning-professional.trycloudflare.com',
-    cloudflareUrl: 'https://wholesale-oldest-returning-professional.trycloudflare.com'
+    backendUrl: 'https://gowthams-macbook-air.tail24af70.ts.net:8443',
+    cloudflareUrl: 'https://gowthams-macbook-air.tail24af70.ts.net:8443'
 };
